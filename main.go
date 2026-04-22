@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/gden173/geotiff/geotiff"
+	"github.com/Joey574/geotiff/geotiff"
 )
 
 func main() {
