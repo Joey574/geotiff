@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"unsafe"
 )
 
 // head contains the tiff file header
@@ -83,39 +84,30 @@ func (ifd *iFDEntry) value(r io.ReadSeeker, byteOrder binary.ByteOrder) (*tagDat
 	if _, err := r.Seek(offset, io.SeekStart); err != nil {
 		return nil, err
 	}
+
+	var size uint32
 	switch ifd.FType {
 	case BYTE:
-		t.byteData = make([]uint8, ifd.Count)
-		if err := binary.Read(r, byteOrder, &t.byteData); err != nil {
-			return nil, err
-		}
+		size = ifd.Count
 	case ASCII:
-		p := make([]uint8, ifd.Count)
-		if err := binary.Read(r, byteOrder, p); err != nil {
-			return nil, err
-		}
-		t.asciiData = string(p)
+		size = ifd.Count
 	case SHORT:
-		t.shortData = make([]uint16, ifd.Count)
-		if err := binary.Read(r, byteOrder, &t.shortData); err != nil {
-			return nil, err
-		}
+		size = ifd.Count * 2
 	case LONG:
-		t.longData = make([]uint32, ifd.Count)
-		if err := binary.Read(r, byteOrder, &t.longData); err != nil {
-			return nil, err
-		}
+		size = ifd.Count * 4
 	case FLOAT:
-		t.floatData = make([]float32, ifd.Count)
-		if err := binary.Read(r, byteOrder, t.floatData); err != nil {
-			return nil, err
-		}
+		size = ifd.Count * 4
 	case DOUBLE:
-		t.doubleData = make([]float64, ifd.Count)
-		if err := binary.Read(r, byteOrder, t.doubleData); err != nil {
-			return nil, err
-		}
+		size = ifd.Count * 8
+	default:
+		return nil, fmt.Errorf("TODO")
 	}
+
+	t.data = make([]byte, size)
+	if err := binary.Read(r, byteOrder, &t.data); err != nil {
+		return nil, err
+	}
+
 	return &t, nil
 }
 
@@ -164,14 +156,15 @@ func readHeader(r io.Reader) (head, error) {
 // is supposed to act similar to a union
 // where only one data field is used at any one time
 type tagData struct {
-	fType      fieldType
-	length     uint32
-	byteData   []uint8
-	asciiData  string
-	shortData  []uint16
-	longData   []uint32
-	floatData  []float32
-	doubleData []float64
+	fType  fieldType
+	length uint32
+	data   []byte
+	//byteData   []uint8
+	//asciiData  string
+	//shortData  []uint16
+	//longData   []uint32
+	//floatData  []float32
+	//doubleData []float64
 }
 
 // Tags holds the tag files
@@ -182,17 +175,22 @@ func (t tagData) String() string {
 	var dataStr string
 	switch t.fType {
 	case SHORT:
-		dataStr = fmt.Sprintf("%v", t.shortData)
+		slice := unsafe.Slice((*uint16)(unsafe.Pointer(&t.data[0])), len(t.data)/2)
+		dataStr = fmt.Sprintf("%v", slice)
 	case LONG:
-		dataStr = fmt.Sprintf("%v", t.longData)
+		slice := unsafe.Slice((*uint32)(unsafe.Pointer(&t.data[0])), len(t.data)/4)
+		dataStr = fmt.Sprintf("%v", slice)
 	case FLOAT:
-		dataStr = fmt.Sprintf("%v", t.floatData)
+		slice := unsafe.Slice((*float32)(unsafe.Pointer(&t.data[0])), len(t.data)/4)
+		dataStr = fmt.Sprintf("%v", slice)
 	case DOUBLE:
-		dataStr = fmt.Sprintf("%v", t.doubleData)
+		slice := unsafe.Slice((*float64)(unsafe.Pointer(&t.data[0])), len(t.data)/8)
+		dataStr = fmt.Sprintf("%v", slice)
 	case BYTE:
-		dataStr = fmt.Sprintf("%v", t.byteData)
+		dataStr = fmt.Sprintf("%v", t.data)
 	case ASCII:
-		dataStr = fmt.Sprintf("%v", t.asciiData)
+		str := *(*string)(unsafe.Pointer(&t.data[0]))
+		dataStr = fmt.Sprintf("%v", str)
 	}
 	return t.fType.String() + " " + fmt.Sprintf("%d", t.length) + " " + dataStr
 }
@@ -200,17 +198,22 @@ func (t tagData) String() string {
 func (t tagData) value() (fieldType, []interface{}) {
 	switch t.fType {
 	case SHORT:
-		return t.fType, []interface{}{t.shortData}
+		slice := unsafe.Slice((*uint16)(unsafe.Pointer(&t.data[0])), len(t.data)/2)
+		return t.fType, []interface{}{slice}
 	case LONG:
-		return t.fType, []interface{}{t.longData}
+		slice := unsafe.Slice((*uint32)(unsafe.Pointer(&t.data[0])), len(t.data)/4)
+		return t.fType, []interface{}{slice}
 	case FLOAT:
-		return t.fType, []interface{}{t.floatData}
+		slice := unsafe.Slice((*float32)(unsafe.Pointer(&t.data[0])), len(t.data)/4)
+		return t.fType, []interface{}{slice}
 	case DOUBLE:
-		return t.fType, []interface{}{t.doubleData}
+		slice := unsafe.Slice((*float64)(unsafe.Pointer(&t.data[0])), len(t.data)/8)
+		return t.fType, []interface{}{slice}
 	case BYTE:
-		return t.fType, []interface{}{t.byteData}
+		return t.fType, []interface{}{t.data}
 	case ASCII:
-		return t.fType, []interface{}{t.asciiData}
+		str := *(*string)(unsafe.Pointer(&t.data[0]))
+		return t.fType, []interface{}{str}
 	}
 	return NONE, nil
 }
